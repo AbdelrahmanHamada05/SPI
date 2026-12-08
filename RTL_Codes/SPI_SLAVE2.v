@@ -1,5 +1,5 @@
 // Compatibility wrapper for the original lowercase SPI_SLAVE2 interface.
-// Both module names use the same verified-by-review SPI Mode 0 engine;
+// Both module names use the same SPI Mode 0 engine;
 // this wrapper avoids maintaining two divergent implementations.
 
 module SPI_SLAVE2 (
