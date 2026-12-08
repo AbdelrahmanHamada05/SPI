@@ -1,14 +1,6 @@
 name: SPI RTL Simulation
 
 on:
-  push:
-    branches:
-      - master
-      - main
-    paths:
-      - "RTL_Codes/**"
-      - "Testbench/**"
-      - ".github/workflows/spi-simulation.yml"
   pull_request:
     branches:
       - master
