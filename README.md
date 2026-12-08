@@ -80,7 +80,7 @@ The script also resolves the repository root from its own location, so it can be
 4. Closes that simulation and runs `SPI_Slave_tb2`.
 5. Closes the second simulation and prints a completion message.
 
-The script uses `add wave -r /*` so the testbench and DUT signals are added recursively to the waveform window. Each testbench ends with a `$stop` statement. They provide directed stimulus but do not include automated expected-value checks or a self-checking pass/fail report.
+The script uses `add wave -r /*` so the testbench and DUT signals are added recursively to the waveform window. It also sets `onbreak {resume}` so each testbench's intentional `$stop` breakpoint does not interrupt the combined run script. The testbenches provide directed stimulus but do not include automated expected-value checks or a self-checking pass/fail report.
 
 ### Run one testbench manually
 
