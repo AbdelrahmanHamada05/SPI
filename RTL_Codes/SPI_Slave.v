@@ -36,28 +36,26 @@ module SPI_Slave (
     // A deselected slave releases the shared MISO bus.
     assign MISO = SS_n ? 1'bz : miso_reg;
 
-    // Receive one frame on rising SCLK edges (SPI Mode 0).
+    // Frame parser. SS_n asynchronously terminates a partial frame and
+    // resets only frame-local state; the pending-address flag is separate.
     always @(posedge SCLK or posedge SS_n or negedge rst_n) begin
         if (!rst_n) begin
-            bit_count            <= 4'd0;
-            rx_shift             <= 10'd0;
-            rx_data              <= 10'd0;
-            rx_valid             <= 1'b0;
-            frame_is_read_address <= 1'b0;
-            frame_is_read_data   <= 1'b0;
-            tx_latched           <= 8'd0;
-            tx_bit_count         <= 4'd8;
-        end
-        else if (SS_n) begin
-            // End the current frame, but preserve a completed read address.
             bit_count             <= 4'd0;
-            rx_valid              <= 1'b0;
+            rx_shift              <= 10'd0;
             frame_is_read_address <= 1'b0;
             frame_is_read_data    <= 1'b0;
+            tx_latched            <= 8'd0;
+            tx_bit_count          <= 4'd8;
+        end
+        else if (SS_n) begin
+            bit_count             <= 4'd0;
+            rx_shift              <= 10'd0;
+            frame_is_read_address <= 1'b0;
+            frame_is_read_data    <= 1'b0;
+            tx_latched            <= 8'd0;
             tx_bit_count          <= 4'd8;
         end
         else begin
-            rx_valid <= 1'b0;
             rx_shift <= {rx_shift[8:0], MOSI};
 
             // Decode the command bit at the start of each 10-bit frame.
@@ -74,25 +72,18 @@ module SPI_Slave (
                 end
             end
             else if (frame_is_read_data && (tx_bit_count < 4'd8)) begin
-                // Count the eight read-data bits as they are sampled.
                 tx_bit_count <= tx_bit_count + 1'b1;
             end
 
-            if (bit_count == 4'd9) begin
-                rx_data  <= {rx_shift[8:0], MOSI};
-                rx_valid <= 1'b1;
+            if (bit_count == 4'd9)
                 bit_count <= 4'd0;
-
-            end
-            else begin
+            else
                 bit_count <= bit_count + 1'b1;
-            end
         end
     end
 
-    // Keep the read-address context across SS_n deassertion. This separate
-    // clocked process avoids treating the protocol flag as an asynchronous
-    // SS_n-reset register.
+    // Preserve a completed read address across SS_n deassertion. A write
+    // command clears it; a completed read-data frame consumes it.
     always @(posedge SCLK or negedge rst_n) begin
         if (!rst_n) begin
             read_address_pending <= 1'b0;
@@ -102,12 +93,26 @@ module SPI_Slave (
                 read_address_pending <= 1'b0;
             end
             else if (bit_count == 4'd9) begin
-                if (frame_is_read_address) begin
+                if (frame_is_read_address)
                     read_address_pending <= 1'b1;
-                end
-                else if (frame_is_read_data) begin
+                else if (frame_is_read_data)
                     read_address_pending <= 1'b0;
-                end
+            end
+        end
+    end
+
+    // Register the completed receive word and produce a one-SCLK-cycle
+    // valid pulse. These outputs remain stable while the slave is deselected.
+    always @(posedge SCLK or negedge rst_n) begin
+        if (!rst_n) begin
+            rx_data  <= 10'd0;
+            rx_valid <= 1'b0;
+        end
+        else begin
+            rx_valid <= 1'b0;
+            if (!SS_n && (bit_count == 4'd9)) begin
+                rx_data  <= {rx_shift[8:0], MOSI};
+                rx_valid <= 1'b1;
             end
         end
     end
