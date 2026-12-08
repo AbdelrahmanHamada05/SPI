@@ -1,0 +1,62 @@
+name: SPI RTL Simulation
+
+on:
+  push:
+    branches:
+      - master
+      - main
+    paths:
+      - "RTL_Codes/**"
+      - "Testbench/**"
+      - ".github/workflows/spi-simulation.yml"
+  pull_request:
+    branches:
+      - master
+      - main
+    paths:
+      - "RTL_Codes/**"
+      - "Testbench/**"
+      - ".github/workflows/spi-simulation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulate:
+    name: Compile and simulate SPI variants
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Icarus Verilog
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes iverilog
+          iverilog -V
+
+      - name: Prepare build directory
+        run: mkdir -p build
+
+      - name: Compile SPI_Slave and its testbench
+        run: |
+          iverilog -g2012 -Wall -s SPI_Slave_tb \
+            -o build/spi_slave.vvp \
+            RTL_Codes/SPI_Slave.v \
+            Testbench/SPI_Slave_tb.v
+
+      - name: Run SPI_Slave simulation
+        run: vvp -n build/spi_slave.vvp
+
+      - name: Compile SPI_SLAVE2 and its testbench
+        run: |
+          iverilog -g2012 -Wall -s SPI_Slave_tb2 \
+            -o build/spi_slave2.vvp \
+            RTL_Codes/SPI_SLAVE2.v \
+            Testbench/SPI_Slave_tb2.v
+
+      - name: Run SPI_SLAVE2 simulation
+        run: vvp -n build/spi_slave2.vvp
