@@ -66,29 +66,41 @@ The internal counter and transmit sequencing differ between the two versions. Th
 
 The repository includes two directed testbenches. Each generates a 10 ns clock period, applies reset, and supplies write, read-address, and read-data stimulus. The read-data scenario provides 8'h3C as the transmit value and supplies additional clock cycles for serial output.
 
-Run these commands from the repository root using QuestaSim or ModelSim.
+Run the combined simulation script from QuestaSim or ModelSim. From the repository root, enter:
 
-### Simulate SPI_Slave
+    do RTL_Codes/run.do
+
+The script also resolves the repository root from its own location, so it can be launched using its full path while the simulator is open in another working directory.
+
+### What run.do does
+
+1. Creates and maps the `work` library if it does not already exist.
+2. Compiles both RTL modules and both matching testbenches.
+3. Runs `SPI_Slave_tb`.
+4. Closes that simulation and runs `SPI_Slave_tb2`.
+5. Closes the second simulation and prints a completion message.
+
+The script uses `add wave -r /*` so the testbench and DUT signals are added recursively to the waveform window. Each testbench ends with a `$stop` statement. They provide directed stimulus but do not include automated expected-value checks or a self-checking pass/fail report.
+
+### Run one testbench manually
+
+To run only one implementation, compile its RTL and testbench separately:
+
+**SPI_Slave**
 
     vlib work
     vlog RTL_Codes/SPI_Slave.v Testbench/SPI_Slave_tb.v
-    vsim work.SPI_Slave_tb
-    add wave *
+    vsim -voptargs=+acc work.SPI_Slave_tb
+    add wave -r /*
     run -all
 
-### Simulate SPI_SLAVE2
+**SPI_SLAVE2**
 
     vlib work
     vlog RTL_Codes/SPI_SLAVE2.v Testbench/SPI_Slave_tb2.v
-    vsim work.SPI_Slave_tb2
-    add wave *
+    vsim -voptargs=+acc work.SPI_Slave_tb2
+    add wave -r /*
     run -all
-
-Both testbenches end with a $stop statement. They provide directed stimulus but do not include automated expected-value checks or a self-checking pass/fail report.
-
-### Existing run.do script
-
-RTL_Codes/run.do currently compiles ALSU.v and ALSU_tb.v, which are not included in this repository. Therefore, that script does not run the SPI testbenches as currently written. Use the commands above for the SPI simulations.
 
 ## Interface limitation and verification scope
 
