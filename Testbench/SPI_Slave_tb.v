@@ -1,113 +1,134 @@
-`timescale 1ns/1ps
+timescale 1ns/1ps
 
 module SPI_Slave_tb;
 
-    // Inputs
-    reg SS_n;
-    reg MOSI;
+    reg sclk;
+    reg ss_n;
+    reg mosi;
     reg rst_n;
-    reg clk;
     reg tx_valid;
     reg [7:0] tx_data;
 
-    // Outputs
-    wire MISO;
+    wire miso;
     wire rx_valid;
     wire [9:0] rx_data;
 
-    // Instantiate First DUT
-    SPI_Slave DUT1 (
-        .SS_n(SS_n),
-        .MOSI(MOSI),
+    SPI_Slave DUT (
+        .SS_n(ss_n),
+        .SCLK(sclk),
+        .MOSI(mosi),
         .rst_n(rst_n),
-        .clk(clk),
         .tx_valid(tx_valid),
         .tx_data(tx_data),
-        .MISO(MISO),
+        .MISO(miso),
         .rx_valid(rx_valid),
         .rx_data(rx_data)
     );
 
-    // Clock generation (10ns period)
-    always #5 clk = ~clk;
+    // SPI Mode 0 clock: idle low, 10 ns period.
+    initial begin
+        sclk = 1'b0;
+        forever #5 sclk = ~sclk;
+    end
 
-    // Task to send 10-bit frame (MSB first)
+    // Send one fixed 10-bit frame, MSB first, and sample MISO on rising edges.
     task send_frame;
-        input [9:0] data;
+        input [9:0] frame;
+        output [9:0] observed_miso;
         integer i;
         begin
-            for(i = 9; i >= 0; i = i - 1) begin
-                MOSI = data[i];
-                #10;
+            @(negedge sclk);
+            ss_n = 1'b0;
+            mosi = frame[9];
+
+            @(posedge sclk);
+            #1 observed_miso[9] = miso;
+
+            for (i = 8; i >= 0; i = i - 1) begin
+                @(negedge sclk);
+                mosi = frame[i];
+
+                @(posedge sclk);
+                #1 observed_miso[i] = miso;
             end
         end
     endtask
 
-    integer j;
-
-    initial begin
-        // Init
-        clk = 0;
-        rst_n = 0;
-        SS_n = 1;
-        MOSI = 0;
-        tx_valid = 0;
-        tx_data = 8'h00;
-
-        // Reset
-        #20;
-        rst_n = 1;
-
-        // =========================
-        // 🔹 WRITE OPERATION
-        // MOSI first bit = 0 → WRITE
-        // =========================
-        #10;
-        SS_n = 0;  // Enable slave
-
-        send_frame(10'b0_101010101); // WRITE command + data
-
-        #10;
-        SS_n = 1;  // End transaction
-        #20;
-
-        // =========================
-        // 🔹 READ ADDRESS
-        // MOSI first bit = 1 → READ_ADD
-        // =========================
-        SS_n = 0;
-
-        send_frame(10'b1_110011001); // Address phase
-
-        #10;
-        SS_n = 1;
-        #20;
-
-        // =========================
-        // 🔹 READ DATA
-        // MOSI first bit = 1 again → READ_DATA
-        // =========================
-        SS_n = 0;
-
-        // Send the 10-bit Read Command 
-        send_frame(10'b1_110000000); 
-
-        // Emulate RAM response
-        #10;
-        tx_valid = 1;      
-        tx_data = 8'h3C;   // RAM data to send on MISO
-
-        // Master provides 8 extra clock cycles to shift MISO out
-        for(j = 0; j < 8; j = j + 1) begin
-            MOSI = 0; // Send dummy bits to keep clocks going
-            #10;
+    task deselect_slave;
+        begin
+            // Deassert select away from the SCLK edge.
+            #2;
+            ss_n = 1'b1;
+            mosi = 1'b0;
+            #1;
+            if (miso !== 1'bz)
+                $fatal(1, "MISO was not high-impedance while deselected");
         end
+    endtask
 
-        tx_valid = 0;
-        #10;
-        SS_n = 1;
+    reg [9:0] observed;
+    initial begin
+        ss_n = 1'b1;
+        mosi = 1'b0;
+        rst_n = 1'b0;
+        tx_valid = 1'b0;
+        tx_data = 8'h00;
+        observed = 10'd0;
 
-        #50;
+        #22;
+        rst_n = 1'b1;
+
+        // 1) WRITE frame: command bit 0 followed by nine payload bits.
+        send_frame(10'b0_101010101, observed);
+        if (rx_valid !== 1'b1 || rx_data !== 10'b0_101010101)
+            $fatal(1, "WRITE receive mismatch: valid=%b data=%b", rx_valid, rx_data);
+        deselect_slave();
+
+        // 2) READ ADDRESS frame: command bit 1 with no pending address.
+        send_frame(10'b1_110011001, observed);
+        if (rx_valid !== 1'b1 || rx_data !== 10'b1_110011001)
+            $fatal(1, "READ ADDRESS receive mismatch: valid=%b data=%b", rx_valid, rx_data);
+        deselect_slave();
+
+        // 3) READ DATA frame: tx_data must be ready at the command-bit edge.
+        tx_valid = 1'b1;
+        tx_data = 8'h3C;
+        send_frame(10'b1_000000000, observed);
+        if (rx_valid !== 1'b1 || rx_data !== 10'b1_000000000)
+            $fatal(1, "READ DATA receive mismatch: valid=%b data=%b", rx_valid, rx_data);
+        if (observed[8:1] !== 8'h3C)
+            $fatal(1, "READ DATA transmit mismatch: expected 3C, observed %h", observed[8:1]);
+        if (observed[9] !== 1'b0 || observed[0] !== 1'b0)
+            $fatal(1, "Unexpected MISO value outside the eight-bit data window");
+        tx_valid = 1'b0;
+        deselect_slave();
+
+        // 4) The read address is consumed after the read-data frame.
+        //    A new command bit 1 therefore starts another address frame.
+        tx_valid = 1'b1;
+        tx_data = 8'hA5;
+        send_frame(10'b1_001100110, observed);
+        if (observed[8:1] !== 8'h00)
+            $fatal(1, "Read-address phase unexpectedly drove transmit data");
+        if (rx_valid !== 1'b1 || rx_data !== 10'b1_001100110)
+            $fatal(1, "Second READ ADDRESS receive mismatch");
+        deselect_slave();
+
+        // 5) A WRITE command clears any pending read address.
+        tx_valid = 1'b0;
+        send_frame(10'b0_111000111, observed);
+        if (rx_valid !== 1'b1 || rx_data !== 10'b0_111000111)
+            $fatal(1, "Second WRITE receive mismatch");
+        deselect_slave();
+
+        tx_valid = 1'b1;
+        tx_data = 8'hA5;
+        send_frame(10'b1_000000000, observed);
+        if (observed[8:1] !== 8'h00)
+            $fatal(1, "Stale read address was not cleared by WRITE");
+        deselect_slave();
+
+        $display("SPI_Slave_tb: PASS");
         $stop;
     end
 
