@@ -4,6 +4,10 @@
 # Or, from the repository root:
 #   do RTL_Codes/run.do
 
+# The testbenches call $stop at the end. Resume the DO script automatically
+# when that intentional simulation breakpoint is reached.
+onbreak {resume}
+
 # Resolve the repository root from this script's location.
 set script_dir [file dirname [file normalize [info script]]]
 set repo_root [file normalize [file join $script_dir ..]]
