@@ -10,7 +10,7 @@ This repository contains two FSM-based RTL implementations of a serial slave con
 | RTL_Codes/SPI_SLAVE2.v | Alternative implementation; module name: SPI_SLAVE2 |
 | Testbench/SPI_Slave_tb.v | Directed testbench for SPI_Slave |
 | Testbench/SPI_Slave_tb2.v | Directed testbench for SPI_SLAVE2 |
-| RTL_Codes/run.do | Existing ModelSim/QuestaSim script; currently references unrelated ALSU files |
+| RTL_Codes/run.do | Combined ModelSim/QuestaSim script; compiles and runs both SPI testbenches |
 
 ## Design overview
 
