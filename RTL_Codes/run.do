@@ -1,4 +1,4 @@
-# QuestaSim / ModelSim script for both SPI implementations.
+# QuestaSim / ModelSim script for both SPI module interfaces.
 # Run from any directory with:
 #   do /path/to/SPI/RTL_Codes/run.do
 # Or, from the repository root:
