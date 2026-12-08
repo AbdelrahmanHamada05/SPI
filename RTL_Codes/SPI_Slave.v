@@ -65,10 +65,6 @@ module SPI_Slave (
                 frame_is_read_address <= MOSI && !read_address_pending;
                 frame_is_read_data    <= MOSI && read_address_pending;
 
-                if (!MOSI) begin
-                    // A write command abandons any pending read address.
-                        end
-
                 if (MOSI && read_address_pending && tx_valid) begin
                     tx_latched   <= tx_data;
                     tx_bit_count <= 4'd0;
