@@ -47,6 +47,7 @@ jobs:
         run: |
           iverilog -g2012 -Wall -s SPI_Slave_tb2 \
             -o build/spi_slave2.vvp \
+            RTL_Codes/SPI_Slave.v \
             RTL_Codes/SPI_SLAVE2.v \
             Testbench/SPI_Slave_tb2.v
 
