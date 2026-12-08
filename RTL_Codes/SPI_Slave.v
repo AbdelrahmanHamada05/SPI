@@ -1,147 +1,119 @@
-module SPI_Slave #(
-    parameter IDLE = 3'b000,
-    parameter WRITE = 3'b001,
-    parameter CHK_CMD = 3'b010,
-    parameter READ_ADD = 3'b011,
-    parameter READ_DATA = 3'b100 
-) ( 
-    input SS_n, MOSI, rst_n, clk, tx_valid,
-    input [7:0] tx_data,
+// SPI Mode 0 slave (CPOL=0, CPHA=0).
+// Each transaction frame contains 10 sampled MOSI bits:
+//   command bit 0: write frame
+//   command bit 1 with no pending address: read-address frame
+//   command bit 1 with a pending address: read-data frame
+//
+// rx_data contains the complete 10-bit frame. During a read-data frame,
+// tx_data is returned MSB-first on the next eight MISO sampling edges.
 
-    output reg MISO, rx_valid,
-    output reg [9:0] rx_data
+module SPI_Slave (
+    input  wire       SS_n,       // Active-low slave select
+    input  wire       SCLK,       // SPI serial clock, idle low
+    input  wire       MOSI,
+    input  wire       rst_n,      // Active-low asynchronous reset
+    input  wire       tx_valid,
+    input  wire [7:0] tx_data,
+
+    output wire       MISO,
+    output reg        rx_valid,
+    output reg  [9:0] rx_data
 );
 
-reg [2:0] current_state, next_state;
-reg [3:0] counter;
-reg [2:0] tx_counter; 
-reg read_recieved;
+    reg [3:0] bit_count;
+    reg [9:0] rx_shift;
 
-/* --------------- Next State Logic --------------- */
-always @(*) begin
-    case(current_state)
-        IDLE: begin
-            if(!SS_n) begin
-                next_state = CHK_CMD;
-            end
-            else next_state = IDLE;
-        end
-        WRITE: begin
-            if(SS_n) begin
-                next_state = IDLE;
-            end
-            else next_state = WRITE;
-        end
-        CHK_CMD: begin
-            if(SS_n) begin
-                next_state = IDLE;
-            end
-            else if(!MOSI) begin
-                next_state = WRITE;
-            end
-            else if(MOSI && read_recieved) begin
-                next_state = READ_DATA;
-            end
-            else if(MOSI && !read_recieved) begin
-                next_state = READ_ADD;
-            end
-        end
-        READ_ADD: begin
-            if(SS_n) begin
-                next_state = IDLE;
-            end
-            else next_state = READ_ADD;    
-        end
-        READ_DATA: begin
-            if(SS_n) begin
-                next_state = IDLE;
-            end
-            else next_state = READ_DATA;
-        end
-        default: next_state = IDLE;
-    endcase
-end
-/* -------------------------------------------- */
+    // This flag carries the protocol from the address frame to the
+    // following read-data frame, including across SS_n deassertion.
+    reg read_address_pending;
+    reg frame_is_read_address;
+    reg frame_is_read_data;
 
-/* --------------- State Memory --------------- */
-always @(posedge clk or negedge rst_n) begin
-    if(!rst_n) begin
-        current_state <= IDLE;
-    end
-    else current_state <= next_state;
-end
-/* --------------------------------------------- */
+    reg [7:0] tx_latched;
+    reg [3:0] tx_bit_count;
+    reg miso_reg;
 
-/* --------------- Output_Logic ---------------- */
-always @(posedge clk or negedge rst_n) begin
-    if(!rst_n) begin
-        MISO <= 0;
-        rx_valid <= 0;
-        rx_data <= 0;
-        counter <= 0;
-        read_recieved <= 0;
-        tx_counter <= 7; 
-    end
-    else begin
-        case(current_state)
-            IDLE: begin
-                counter <= 0;
-                rx_valid <= 0;
-                tx_counter <= 7; 
-            end
-            WRITE: begin
-                read_recieved <= 0; 
+    // A deselected slave releases the shared MISO bus.
+    assign MISO = SS_n ? 1'bz : miso_reg;
 
-                if(counter < 10) begin
-                    counter <= counter + 1;
-                    rx_data <= {rx_data[8:0], MOSI};
+    // Receive one frame on rising SCLK edges (SPI Mode 0).
+    always @(posedge SCLK or posedge SS_n or negedge rst_n) begin
+        if (!rst_n) begin
+            bit_count            <= 4'd0;
+            rx_shift             <= 10'd0;
+            rx_data              <= 10'd0;
+            rx_valid             <= 1'b0;
+            read_address_pending <= 1'b0;
+            frame_is_read_address <= 1'b0;
+            frame_is_read_data   <= 1'b0;
+            tx_latched           <= 8'd0;
+            tx_bit_count         <= 4'd8;
+        end
+        else if (SS_n) begin
+            // End the current frame, but preserve a completed read address.
+            bit_count             <= 4'd0;
+            rx_valid              <= 1'b0;
+            frame_is_read_address <= 1'b0;
+            frame_is_read_data    <= 1'b0;
+            tx_bit_count          <= 4'd8;
+        end
+        else begin
+            rx_valid <= 1'b0;
+            rx_shift <= {rx_shift[8:0], MOSI};
+
+            // Decode the command bit at the start of each 10-bit frame.
+            if (bit_count == 4'd0) begin
+                frame_is_read_address <= MOSI && !read_address_pending;
+                frame_is_read_data    <= MOSI && read_address_pending;
+
+                if (!MOSI) begin
+                    // A write command abandons any pending read address.
+                    read_address_pending <= 1'b0;
                 end
-                if(counter == 9) begin
-                    rx_valid <= 1;
+
+                if (MOSI && read_address_pending && tx_valid) begin
+                    tx_latched   <= tx_data;
+                    tx_bit_count <= 4'd0;
                 end
                 else begin
-                    rx_valid <= 0;
+                    tx_bit_count <= 4'd8;
                 end
             end
-            CHK_CMD: begin
-                rx_valid <= 0;
+            else if (frame_is_read_data && (tx_bit_count < 4'd8)) begin
+                // Count the eight read-data bits as they are sampled.
+                tx_bit_count <= tx_bit_count + 1'b1;
             end
-            READ_ADD: begin
-                if(counter < 10) begin
-                    counter <= counter + 1;
-                    rx_data <= {rx_data[8:0], MOSI};
-                end
-                
-                if(counter == 9) begin
-                    rx_valid <= 1;
-                    read_recieved <= 1;
-                end
-                else begin
-                    rx_valid <= 0;
-                end
-            end
-            READ_DATA: begin
-                if(counter < 10) begin
-                    counter <= counter + 1;
-                    rx_data <= {rx_data[8:0], MOSI};
-                end
-                
-                if(counter == 9) begin
-                    rx_valid <= 1;
-                    read_recieved <= 0; 
-                end
-                else begin 
-                    rx_valid <= 0;
-                end
 
-                if(tx_valid) begin
-                    MISO <= tx_data[tx_counter];
-                    tx_counter <= tx_counter - 1; 
+            if (bit_count == 4'd9) begin
+                rx_data  <= {rx_shift[8:0], MOSI};
+                rx_valid <= 1'b1;
+                bit_count <= 4'd0;
+
+                if (frame_is_read_address) begin
+                    read_address_pending <= 1'b1;
+                end
+                else if (frame_is_read_data) begin
+                    read_address_pending <= 1'b0;
                 end
             end
-        endcase
+            else begin
+                bit_count <= bit_count + 1'b1;
+            end
+        end
     end
-end
-/* --------------------------------------------- */
+
+    // Change MISO on falling SCLK edges so it is stable before the
+    // master's next rising-edge sample (SPI Mode 0).
+    always @(negedge SCLK or posedge SS_n or negedge rst_n) begin
+        if (!rst_n || SS_n) begin
+            miso_reg <= 1'b0;
+        end
+        else if (frame_is_read_data && (tx_bit_count < 4'd8)) begin
+            miso_reg <= tx_latched[7 - tx_bit_count];
+        end
+        else begin
+            miso_reg <= 1'b0;
+        end
+    end
 
 endmodule
