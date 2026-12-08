@@ -43,7 +43,6 @@ module SPI_Slave (
             rx_shift             <= 10'd0;
             rx_data              <= 10'd0;
             rx_valid             <= 1'b0;
-            read_address_pending <= 1'b0;
             frame_is_read_address <= 1'b0;
             frame_is_read_data   <= 1'b0;
             tx_latched           <= 8'd0;
@@ -68,8 +67,7 @@ module SPI_Slave (
 
                 if (!MOSI) begin
                     // A write command abandons any pending read address.
-                    read_address_pending <= 1'b0;
-                end
+                        end
 
                 if (MOSI && read_address_pending && tx_valid) begin
                     tx_latched   <= tx_data;
@@ -89,15 +87,31 @@ module SPI_Slave (
                 rx_valid <= 1'b1;
                 bit_count <= 4'd0;
 
+            end
+            else begin
+                bit_count <= bit_count + 1'b1;
+            end
+        end
+    end
+
+    // Keep the read-address context across SS_n deassertion. This separate
+    // clocked process avoids treating the protocol flag as an asynchronous
+    // SS_n-reset register.
+    always @(posedge SCLK or negedge rst_n) begin
+        if (!rst_n) begin
+            read_address_pending <= 1'b0;
+        end
+        else if (!SS_n) begin
+            if ((bit_count == 4'd0) && !MOSI) begin
+                read_address_pending <= 1'b0;
+            end
+            else if (bit_count == 4'd9) begin
                 if (frame_is_read_address) begin
                     read_address_pending <= 1'b1;
                 end
                 else if (frame_is_read_data) begin
                     read_address_pending <= 1'b0;
                 end
-            end
-            else begin
-                bit_count <= bit_count + 1'b1;
             end
         end
     end
