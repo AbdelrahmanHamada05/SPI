@@ -102,6 +102,18 @@ To run only one implementation, compile its RTL and testbench separately:
     add wave -r /*
     run -all
 
+## Continuous integration with GitHub Actions
+
+The repository includes a GitHub Actions workflow at `.github/workflows/spi-simulation.yml`.
+
+The workflow runs automatically when RTL or testbench files are pushed to `master` or `main`, and when pull requests targeting those branches change the same files. It can also be started manually from the **Actions** tab using **SPI RTL Simulation → Run workflow**.
+
+On a GitHub-hosted Ubuntu runner, it installs Icarus Verilog, compiles each RTL implementation with its matching testbench, and runs both simulations. A compile error or non-zero simulator exit code causes the workflow to fail.
+
+To view a run, open the repository's **Actions** tab and select **SPI RTL Simulation**.
+
+**Verification scope:** the current testbenches are directed stimulus benches, not self-checking benches. A green workflow currently confirms that the RTL and testbenches compile and that the simulations complete; it does not independently prove that every received or transmitted value is correct. Automated assertions and pass/fail checks should be added for functional verification.
+
 ## Interface limitation and verification scope
 
 Although this project is named an SPI slave controller, the current RTL interfaces expose MOSI, MISO, SS_n, and a local clk input; they do not expose a dedicated SPI serial-clock (SCLK) input. The RTL also has no CPOL or CPHA configuration. Consequently, these modules should be treated as FSM-based serial-controller implementations rather than verified drop-in slaves for every standard SPI master or SPI mode.
